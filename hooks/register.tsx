@@ -10,6 +10,7 @@ Rules:
 - Output ONLY the rewritten prompt: no preamble, no quotes, no explanation.`
 
 let isBusy = false
+const PREFIX = /^\s*pm:\s*/i
 // Armed by the button where the app's prompt box can't be read (the desktop
 // and mobile apps): the next message you send is rewritten on its way out.
 let isArmed = false
@@ -58,19 +59,24 @@ export const register: Register = on => {
     text: await run($, e.args.trim() || undefined),
   }))
 
+  // A message starting with "pm:" (any device), or any message while the
+  // button is on, is rewritten before it is sent.
   on('prompt.submit', async ($, e, next) => {
-    if (!isArmed || e.command || !e.text.trim()) return next(e)
+    const hasPrefix = PREFIX.test(e.text)
+    if (e.command || (!isArmed && !hasPrefix)) return next(e)
     if (!['composer', 'bridge', 'sdk'].includes(e.origin.kind)) {
-      $.ui.log(`Prompt Master: left a message from "${e.origin.kind}" unchanged; it is still on for your next one.`)
+      $.ui.log(`Prompt Master: left a message from "${e.origin.kind}" unchanged.`)
       return next(e)
     }
+    const rough = e.text.replace(PREFIX, '').trim()
+    if (!rough) return next(e)
     isArmed = false
     $.ui.invalidate('ui.render')
     $.ui.status('Prompt Master: rewriting before sending…')
     try {
-      const better = await improve($, e.text)
+      const better = await improve($, rough)
       $.ui.log(better ? `✨ Prompt Master sent this instead of your draft:\n\n${better}` : 'Prompt Master could not reach the model; your message was sent as typed.')
-      return next(better ? { ...e, text: better } : e)
+      return next({ ...e, text: better ?? rough })
     } finally {
       $.ui.status(undefined)
     }
