@@ -73,7 +73,7 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    if (e.props.hasSurvey || e.props.isWorking) return next(e)
+    if (e.props.hasSurvey) return next(e)
     // Always shown: some surfaces (the desktop app on a cloud session) never
     // report typing, so the button cannot wait for a draft to appear.
     const before = await read($, original)
