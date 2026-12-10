@@ -1,8 +1,4 @@
-import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
-
-const isBusy = atom({ plugin: 'prompt-master', key: 'isBusy' } as const, false)
-const original = atom({ plugin: 'prompt-master', key: 'original' } as const, null)
 
 const SYSTEM = `You are Prompt Master. You rewrite a user's rough prompt for an AI coding/research assistant into a better prompt.
 Rules:
@@ -13,45 +9,34 @@ Rules:
 - Write in the user's voice (first person), in the same language they used.
 - Output ONLY the rewritten prompt: no preamble, no quotes, no explanation.`
 
-async function rewrite($: EngineInterface, rough: string): Promise<string | null> {
-  const r = await $.model.complete({
-    model: 'sonnet',
-    system: SYSTEM,
-    prompt: `Rewrite this prompt:\n\n<rough_prompt>\n${rough}\n</rough_prompt>`,
-    maxTokens: 2000,
-    timeoutMs: 60000,
-  })
-  return r.isAnswered ? r.text.trim() : null
-}
+let isBusy = false
 
 async function run($: EngineInterface, given?: string): Promise<string> {
-  if (await read($, isBusy)) return 'Prompt Master is already working.'
+  if (isBusy) return 'Prompt Master is already working.'
   const rough = (given ?? (await $.prompt.read()).text).trim()
-  if (!rough) {
-    $.ui.toast('No draft found. Type a rough prompt first, or send: /pm <your rough prompt>')
-    return 'Nothing to rewrite: no draft could be read. Type /pm followed by your rough prompt.'
-  }
-  await update($, isBusy, () => true)
+  if (!rough) return 'No draft found. Type /pm followed by your rough prompt.'
+
+  isBusy = true
   $.ui.status('Prompt Master: rewriting…')
   try {
-    const better = await rewrite($, rough)
-    if (!better) {
-      $.ui.toast('Prompt Master could not reach the model. Your draft is unchanged.')
-      return 'Rewrite failed; draft unchanged.'
-    }
-    await update($, original, () => rough)
+    const r = await $.model.complete({
+      model: 'sonnet',
+      system: SYSTEM,
+      prompt: `Rewrite this prompt:\n\n<rough_prompt>\n${rough}\n</rough_prompt>`,
+      maxTokens: 2000,
+      timeoutMs: 60000,
+    })
+    if (!r.isAnswered) return 'Prompt Master could not reach the model. Your draft is unchanged.'
+    const better = r.text.trim()
     const filled = await $.prompt.fill({ text: better, mode: 'replace' })
-    if (!filled.isFilled) {
-      return `Here is the improved prompt (the box could not be filled):\n\n${better}`
-    }
-    $.ui.toast('Prompt improved. Review it, then press Enter to send.')
-    return 'Improved prompt placed in the box.'
+    return filled.isFilled
+      ? 'Improved prompt placed in the box. Review it, then press Enter to send.'
+      : `Here is the improved prompt:\n\n${better}`
   } finally {
+    isBusy = false
     $.ui.status(undefined)
-    await update($, isBusy, () => false)
   }
 }
-
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
@@ -62,48 +47,14 @@ export const register: Register = on => {
     return next(e)
   })
 
-  on('command.run', { command: 'pm' }, async ($, e) => {
-    const text = await run($, e.args.trim() || undefined)
-    return { text }
-  })
+  on('command.run', { command: 'pm' }, async ($, e) => ({
+    text: await run($, e.args.trim() || undefined),
+  }))
 
-  on('prompt.submit', ($, e, next) => {
-    void update($, original, () => null).catch(() => {})
-    return next(e)
-  })
-
-  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+  // The button's reply goes to a toast, since there is no command row to show it.
+  on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => {
     if (e.props.hasSurvey) return next(e)
-    // Always shown: some surfaces (the desktop app on a cloud session) never
-    // report typing, so the button cannot wait for a draft to appear.
-    const before = await read($, original)
-    const busy = await read($, isBusy)
-    const { Box, Button, Text } = $.ui.resolve(e)
-    return (
-      <Box flexDirection="row" gap={1}>
-        {busy ? (
-          <Text dimColor>✨ Prompt Master is rewriting…</Text>
-        ) : (
-          <Button
-            key="pm"
-            label="✨ Prompt Master"
-            variant="primary"
-            onPress={() => run($)}
-          />
-        )}
-        {before && !busy ? (
-          <Button
-            key="undo"
-            label="Undo"
-            variant="secondary"
-            onPress={async () => {
-              const back = await read($, original)
-              if (back !== null) await $.prompt.fill({ text: back, mode: 'replace' })
-              await update($, original, () => null)
-            }}
-          />
-        ) : null}
-      </Box>
-    )
+    const { Button } = $.ui.resolve(e)
+    return <Button key="pm" label="✨ Prompt Master" variant="primary" onPress={async () => $.ui.toast(await run($))} />
   })
 }
