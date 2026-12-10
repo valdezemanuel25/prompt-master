@@ -1,7 +1,6 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-const hasDraft = atom({ plugin: 'prompt-master', key: 'hasDraft' } as const, false)
 const isBusy = atom({ plugin: 'prompt-master', key: 'isBusy' } as const, false)
 const original = atom({ plugin: 'prompt-master', key: 'original' } as const, null)
 
@@ -29,8 +28,8 @@ async function run($: EngineInterface, given?: string): Promise<string> {
   if (await read($, isBusy)) return 'Prompt Master is already working.'
   const rough = (given ?? (await $.prompt.read()).text).trim()
   if (!rough) {
-    $.ui.toast('Type a rough prompt first, then press Prompt Master.')
-    return 'Nothing to rewrite: the prompt box is empty.'
+    $.ui.toast('No draft found. Type a rough prompt first, or send: /pm <your rough prompt>')
+    return 'Nothing to rewrite: no draft could be read. Type /pm followed by your rough prompt.'
   }
   await update($, isBusy, () => true)
   $.ui.status('Prompt Master: rewriting…')
@@ -68,12 +67,6 @@ export const register: Register = on => {
     return { text }
   })
 
-  on('prompt.change', async ($, e, next) => {
-    const has = e.text.trim().length > 0
-    if ((await read($, hasDraft)) !== has) await update($, hasDraft, () => has)
-    return next(e)
-  })
-
   on('prompt.submit', ($, e, next) => {
     void update($, original, () => null).catch(() => {})
     return next(e)
@@ -81,9 +74,9 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.props.hasSurvey || e.props.isWorking) return next(e)
-    const draft = await read($, hasDraft)
+    // Always shown: some surfaces (the desktop app on a cloud session) never
+    // report typing, so the button cannot wait for a draft to appear.
     const before = await read($, original)
-    if (!draft && !before) return next(e)
     const busy = await read($, isBusy)
     const { Box, Button, Text } = $.ui.resolve(e)
     return (

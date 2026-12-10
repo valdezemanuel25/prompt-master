@@ -1,5 +1,5 @@
 declare module 'claude-code' {
   interface PluginState {
-    'prompt-master': { hasDraft: boolean; isBusy: boolean; original: string | null }
+    'prompt-master': { isBusy: boolean; original: string | null }
   }
 }
