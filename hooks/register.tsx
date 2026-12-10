@@ -59,13 +59,17 @@ export const register: Register = on => {
   }))
 
   on('prompt.submit', async ($, e, next) => {
-    const isPersonTyped = ['composer', 'bridge', 'sdk'].includes(e.origin.kind)
-    if (!isArmed || e.command || !isPersonTyped || !e.text.trim()) return next(e)
+    if (!isArmed || e.command || !e.text.trim()) return next(e)
+    if (!['composer', 'bridge', 'sdk'].includes(e.origin.kind)) {
+      $.ui.log(`Prompt Master: left a message from "${e.origin.kind}" unchanged; it is still on for your next one.`)
+      return next(e)
+    }
     isArmed = false
     $.ui.invalidate('ui.render')
     $.ui.status('Prompt Master: rewriting before sending…')
     try {
       const better = await improve($, e.text)
+      $.ui.log(better ? `✨ Prompt Master sent this instead of your draft:\n\n${better}` : 'Prompt Master could not reach the model; your message was sent as typed.')
       return next(better ? { ...e, text: better } : e)
     } finally {
       $.ui.status(undefined)
