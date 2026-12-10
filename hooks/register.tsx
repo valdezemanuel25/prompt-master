@@ -10,6 +10,20 @@ Rules:
 - Output ONLY the rewritten prompt: no preamble, no quotes, no explanation.`
 
 let isBusy = false
+// Armed by the button where the app's prompt box can't be read (the desktop
+// and mobile apps): the next message you send is rewritten on its way out.
+let isArmed = false
+
+async function improve($: EngineInterface, rough: string): Promise<string | null> {
+  const r = await $.model.complete({
+    model: 'sonnet',
+    system: SYSTEM,
+    prompt: `Rewrite this prompt:\n\n<rough_prompt>\n${rough}\n</rough_prompt>`,
+    maxTokens: 2000,
+    timeoutMs: 60000,
+  })
+  return r.isAnswered ? r.text.trim() || null : null
+}
 
 async function run($: EngineInterface, given?: string): Promise<string> {
   if (isBusy) return 'Prompt Master is already working.'
@@ -19,15 +33,8 @@ async function run($: EngineInterface, given?: string): Promise<string> {
   isBusy = true
   $.ui.status('Prompt Master: rewriting…')
   try {
-    const r = await $.model.complete({
-      model: 'sonnet',
-      system: SYSTEM,
-      prompt: `Rewrite this prompt:\n\n<rough_prompt>\n${rough}\n</rough_prompt>`,
-      maxTokens: 2000,
-      timeoutMs: 60000,
-    })
-    if (!r.isAnswered) return 'Prompt Master could not reach the model. Your draft is unchanged.'
-    const better = r.text.trim()
+    const better = await improve($, rough)
+    if (!better) return 'Prompt Master could not reach the model. Your draft is unchanged.'
     const filled = await $.prompt.fill({ text: better, mode: 'replace' })
     return filled.isFilled
       ? 'Improved prompt placed in the box. Review it, then press Enter to send.'
@@ -51,10 +58,33 @@ export const register: Register = on => {
     text: await run($, e.args.trim() || undefined),
   }))
 
-  // The button's reply goes to a toast, since there is no command row to show it.
+  on('prompt.submit', async ($, e, next) => {
+    const isPersonTyped = ['composer', 'bridge', 'sdk'].includes(e.origin.kind)
+    if (!isArmed || e.command || !isPersonTyped || !e.text.trim()) return next(e)
+    isArmed = false
+    $.ui.invalidate('ui.render')
+    $.ui.status('Prompt Master: rewriting before sending…')
+    try {
+      const better = await improve($, e.text)
+      return next(better ? { ...e, text: better } : e)
+    } finally {
+      $.ui.status(undefined)
+    }
+  })
+
   on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => {
     if (e.props.hasSurvey) return next(e)
     const { Button } = $.ui.resolve(e)
-    return <Button key="pm" label="✨ Prompt Master" variant="primary" onPress={async () => $.ui.toast(await run($))} />
+    const setArmed = (value: boolean) => {
+      isArmed = value
+      $.ui.invalidate('ui.render')
+    }
+    const press = async () => {
+      if (isArmed) return setArmed(false)
+      if ((await $.prompt.read()).text.trim()) return $.ui.toast(await run($))
+      setArmed(true)
+      $.ui.toast('Prompt Master is on: press Enter and your message is rewritten before it is sent.')
+    }
+    return <Button key="pm" label={isArmed ? '✨ Prompt Master: on (click to cancel)' : '✨ Prompt Master'} variant="primary" onPress={press} />
   })
 }

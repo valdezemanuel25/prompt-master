@@ -4,9 +4,9 @@ A Claude Code mod that turns a rough prompt into a clear, specific one before yo
 numbers, fixes spelling, and states the goal and the result you want.
 
 - **`/pm <rough prompt>`**: rewrites that text and puts the result in the prompt box. `/pm` alone rewrites your current draft.
-- **✨ Prompt Master button** above the prompt box (terminal and local desktop sessions): rewrites your current draft.
-
-Review the rewrite, then press Enter to send it.
+- **✨ Prompt Master button** above the prompt box. In the terminal it rewrites your current draft in the box; review it,
+  then press Enter to send. Where the app's prompt box can't be read (the desktop and mobile apps), the click turns
+  Prompt Master **on** instead: your next message is rewritten before it is sent. Click again to cancel.
 
 ## Install
 
